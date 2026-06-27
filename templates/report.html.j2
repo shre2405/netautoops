@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NetAutoOps {{ report.metadata.phase | upper }} Validation</title>
+  <style>
+    :root { --navy:#102a43; --blue:#1677b8; --pass:#19733b; --fail:#b42318; --error:#9c2c77; --skip:#627d98; --bg:#f4f7fa; }
+    body { margin:0; background:var(--bg); color:#243b53; font:14px/1.5 Arial,sans-serif; }
+    header { background:var(--navy); color:white; padding:28px 5%; }
+    header h1 { margin:0 0 6px; } header p { margin:0; opacity:.8; }
+    main { width:90%; max-width:1200px; margin:24px auto; }
+    .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+    .card,.device { background:white; border-radius:8px; padding:18px; box-shadow:0 1px 4px #ccd6df; }
+    .card strong { display:block; font-size:25px; color:var(--navy); }
+    .device { margin-top:18px; } .device h2 { margin-top:0; }
+    .PASS { color:var(--pass); } .FAIL { color:var(--fail); }
+    .ERROR { color:var(--error); } .SKIPPED { color:var(--skip); }
+    table { border-collapse:collapse; width:100%; margin-top:12px; }
+    th,td { border-bottom:1px solid #d9e2ec; padding:9px; text-align:left; vertical-align:top; }
+    th { background:#eaf0f5; } code { white-space:pre-wrap; font-size:12px; }
+    details { margin-top:12px; } .muted { color:#627d98; }
+  </style>
+</head>
+<body>
+<header>
+  <h1>NetAutoOps {{ report.metadata.phase | upper }}-change validation</h1>
+  <p>Run {{ report.metadata.run_id }} · {{ report.metadata.mode }} mode · {{ report.metadata.generated_at }}</p>
+  <p>Inventory {{ report.metadata.inventory_hash[:12] }} · Expected state {{ report.metadata.expected_state_hash[:12] }} · Schema {{ report.metadata.check_schema_version }}</p>
+  <p>Device scope: {{ report.metadata.effective_device_scope | join(', ') }} · Check scope: {{ report.metadata.effective_check_scope | length }} checks</p>
+</header>
+<main>
+  <section class="cards">
+    <div class="card">Overall<strong class="{{ report.summary.status }}">{{ report.summary.status }}</strong></div>
+    <div class="card">Devices<strong>{{ report.summary.total_devices }}</strong></div>
+    <div class="card">Passed<strong class="PASS">{{ report.summary.passed_devices }}</strong></div>
+    <div class="card">Failed<strong class="FAIL">{{ report.summary.failed_devices }}</strong></div>
+    <div class="card">Failed checks<strong class="FAIL">{{ report.summary.failed_checks }}</strong></div>
+    <div class="card">Errors<strong class="ERROR">{{ report.summary.error_checks }}</strong></div>
+    <div class="card">Skipped<strong class="SKIPPED">{{ report.summary.skipped_checks }}</strong></div>
+  </section>
+  {% if report.pre_post_delta %}
+  <section class="device">
+    <h2>Pre/post change delta</h2>
+    {% if report.pre_post_delta.comparison_status == 'incompatible' %}
+    <p class="ERROR"><strong>Comparison incompatible.</strong> No delta classifications were produced.</p>
+    <ul>{% for issue in report.pre_post_delta.incompatibilities %}<li>{{ issue }}</li>{% endfor %}</ul>
+    {% else %}
+    <div class="cards">
+      <div class="card">Introduced failures<strong class="FAIL">{{ report.pre_post_delta.summary.introduced_failure }}</strong></div>
+      <div class="card">Resolved failures<strong class="PASS">{{ report.pre_post_delta.summary.resolved_failure }}</strong></div>
+      <div class="card">Unchanged failures<strong class="FAIL">{{ report.pre_post_delta.summary.unchanged_failure }}</strong></div>
+      <div class="card">Unchanged pass<strong class="PASS">{{ report.pre_post_delta.summary.unchanged_pass }}</strong></div>
+      <div class="card">Not evaluated<strong class="SKIPPED">{{ report.pre_post_delta.summary.not_evaluated }}</strong></div>
+      <div class="card">Unresolved unavailable<strong class="ERROR">{{ report.pre_post_delta.summary.unresolved_unavailable }}</strong></div>
+    </div>
+    <table>
+      <thead><tr><th>Device</th><th>Check</th><th>Baseline</th><th>Current</th><th>Classification</th></tr></thead>
+      <tbody>{% for delta in report.pre_post_delta.checks %}
+        <tr><td>{{ delta.device }}</td><td>{{ delta.check }}</td><td class="{{ delta.baseline_status }}">{{ delta.baseline_status }}</td><td class="{{ delta.current_status }}">{{ delta.current_status }}</td><td>{{ delta.classification }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+    {% endif %}
+  </section>
+  {% endif %}
+  {% for device in report.devices %}
+  <section class="device">
+    <h2>{{ device.device }} <span class="{{ device.status }}">{{ device.status }}</span></h2>
+    <p class="muted">{{ device.hostname }} · {{ device.site }} · {{ device.role }} ·
+      {{ device.passed_checks }}/{{ device.checks | length }} checks passed</p>
+    <p>Backup: <strong>{{ device.backup_status | upper }}</strong>
+      {% if device.backup_hash %} · SHA-256 {{ device.backup_hash[:12] }}{% endif %}</p>
+    {% if device.collection_errors %}
+    <details><summary>Collection errors</summary><pre>{{ device.collection_errors }}</pre></details>
+    {% endif %}
+    {% if device.parser_errors %}
+    <details><summary>Parser errors</summary><pre>{{ device.parser_errors }}</pre></details>
+    {% endif %}
+    {% if device.parser_diagnostics %}
+    <details><summary>Parser diagnostics</summary><pre>{{ device.parser_diagnostics }}</pre></details>
+    {% endif %}
+    <table>
+      <thead><tr><th>Check</th><th>Status</th><th>Expected</th><th>Observed</th><th>Remediation</th></tr></thead>
+      <tbody>
+      {% for check in device.checks %}
+        <tr>
+          <td>{{ check.check }}<br><span class="muted">{{ check.severity }}</span></td>
+          <td class="{{ check.status }}">{{ check.status }}</td>
+          <td><code>{{ check.expected }}</code></td>
+          <td><code>{{ check.observed }}</code></td>
+          <td>{{ '' if check.status == 'PASS' else check.remediation }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if device.drift.detected %}
+    <details><summary>Configuration drift</summary><pre>{{ device.drift.unified_diff }}</pre></details>
+    {% endif %}
+    <details><summary>Rollback guidance · risk {{ device.rollback_plan.risk_level }}{% if device.rollback_plan.blocked %} · BLOCKED{% endif %}</summary>
+      <p>Drift types: {{ device.rollback_plan.drift_types | join(', ') if device.rollback_plan.drift_types else 'none' }}</p>
+      <ol>{% for step in device.rollback_plan.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+    </details>
+  </section>
+  {% endfor %}
+</main>
+</body>
+</html>
